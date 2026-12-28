@@ -15,7 +15,8 @@
     "publish:git": "git push origin HEAD --tags",
     "publish:npm": "npm publish --access public",
     "release": "npm run build && npm publish --access public && git push origin HEAD --tags",
-    "test": "npm run build && node --test test/*.test.js"
+    "test": "npm run build && node --test test/*.test.js",
+    "icons": "node scripts/build-icons.js"
   },
   "keywords": [
     "react-native",
@@ -66,6 +67,7 @@
     }
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@types/react": "^19.0.0",
     "@types/react-native": "^0.72.8",
     "axios": "^1.7.0",

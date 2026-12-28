@@ -6,11 +6,13 @@ import {
   StyleSheet,
   PanResponder,
   Animated,
+  AppState,
   Dimensions,
   Image,
   ImageSourcePropType,
 } from 'react-native';
 import { logger } from './logger';
+import { Icon } from './Icon';
 
 interface DebugButtonProps {
   onPress: () => void;
@@ -19,6 +21,16 @@ interface DebugButtonProps {
   icon?: ImageSourcePropType | string;
   /** Enable in production builds. Default: only shows in __DEV__ mode */
   enabled?: boolean;
+}
+
+const showListeners = new Set<() => void>();
+
+/**
+ * Bring the debug button back after it was dragged onto the close target.
+ * It also returns when the app is reopened from the background.
+ */
+export function showDebugButton(): void {
+  showListeners.forEach(show => show());
 }
 
 const BUTTON_SIZE = 56;
@@ -65,6 +77,28 @@ export const DebugButton: React.FC<DebugButtonProps> = ({ onPress, position, ico
       unsubscribe();
     };
   }, [isEnabled]);
+
+  useEffect(() => {
+    if (!isEnabled || isVisible) return;
+
+    const show = () => {
+      pan.setOffset({ x: 0, y: 0 });
+      pan.setValue({ x: initialX, y: initialY });
+      setIsVisible(true);
+    };
+
+    let wasInBackground = false;
+    showListeners.add(show);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') wasInBackground = true;
+      if (state === 'active' && wasInBackground) show();
+    });
+
+    return () => {
+      showListeners.delete(show);
+      subscription.remove();
+    };
+  }, [isEnabled, isVisible, pan, initialX, initialY]);
 
   const showDismissZone = useCallback(() => {
     setIsDragging(true);
@@ -114,7 +148,8 @@ export const DebugButton: React.FC<DebugButtonProps> = ({ onPress, position, ico
       Animated.timing(scaleAnim, {
         toValue: 0,
         duration: 200,
-        useNativeDriver: true,
+        // Shares a transform with `pan`, which is JS driven
+        useNativeDriver: false,
       }),
       Animated.timing(dismissZoneOpacity, {
         toValue: 0,
@@ -279,17 +314,14 @@ export const DebugButton: React.FC<DebugButtonProps> = ({ onPress, position, ico
               },
             ]}
           >
-            <Text
-              style={[
-                styles.dismissIcon,
-                isOverDismissZone && styles.dismissIconActive,
-              ]}
-            >
-              ✕
-            </Text>
+            <Icon
+              name="close"
+              size={24}
+              color={isOverDismissZone ? COLORS.white : 'rgba(255, 255, 255, 0.6)'}
+            />
           </Animated.View>
           {!isOverDismissZone && (
-            <Text style={styles.dismissHint}>Drag here to dismiss</Text>
+            <Text style={styles.dismissHint}>Drag here to hide</Text>
           )}
         </Animated.View>
       )}
@@ -314,6 +346,8 @@ export const DebugButton: React.FC<DebugButtonProps> = ({ onPress, position, ico
             isOverDismissZone && styles.buttonOverDismissZone,
           ]}
           activeOpacity={0.9}
+          accessibilityRole="button"
+          accessibilityLabel={`Open debug console, ${logCount} logs`}
           onPress={onPress}
         >
           <View style={styles.buttonInner}>
@@ -324,7 +358,7 @@ export const DebugButton: React.FC<DebugButtonProps> = ({ onPress, position, ico
                 <Image source={icon} style={styles.iconImage} />
               )
             ) : (
-              <Text style={styles.icon}>🐞</Text>
+              <Icon name="bug" size={26} color={COLORS.primary} />
             )}
           </View>
 
@@ -352,12 +386,12 @@ const styles = StyleSheet.create({
     borderRadius: BUTTON_SIZE / 2,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: COLORS.primary,
+    shadowColor: '#000000',
     shadowOffset: {
       width: 0,
-      height: 8,
+      height: 6,
     },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.35,
     shadowRadius: 12,
     elevation: 16,
   },
@@ -370,9 +404,9 @@ const styles = StyleSheet.create({
     borderRadius: BUTTON_SIZE / 2,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: COLORS.bgDark,
-    borderWidth: 2,
-    borderColor: COLORS.primary,
+    backgroundColor: '#15171A',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   icon: {
     fontSize: 24,
@@ -431,15 +465,6 @@ const styles = StyleSheet.create({
   dismissZoneActive: {
     backgroundColor: COLORS.accent,
     borderColor: 'transparent',
-  },
-  dismissIcon: {
-    fontSize: 20,
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontWeight: 'bold',
-  },
-  dismissIconActive: {
-    color: COLORS.white,
-    fontSize: 24,
   },
   dismissHint: {
     marginTop: 8,
