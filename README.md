@@ -414,19 +414,22 @@ For feature requests, integrations, paid support, or consulting — feel free to
 
 ## Roadmap
 
-* [x] Fetch API logger
-* [x] XMLHttpRequest logger
-* [x] Export logs
-* [x] Share logs
-* [x] Copy request as cURL
-* [x] Log persistence
-* [x] Redesigned debug console UI
-* [x] Copy as `fetch()` snippet / HAR export
-* [x] Console capture
-* [x] Batch "copy as cURL" for a whole session
-* [x] Opt-in raw (unredacted) cURL for local debugging
-* [x] Performance metrics
-* [x] Screenshot capture
+### 1.5.0: ready for QA teams
+
+* [ ] Logging in QA release builds with `logger.configure({ enabled: true })`
+* [ ] Hide secrets in request bodies, response bodies and URLs, not only headers
+* [ ] One-tap bug report: tester's note, device and app details, recent logs and a screenshot
+* [ ] Search inside request and response bodies, and filter by warnings, failed requests and method
+* [ ] Replay a logged request from the console
+* [ ] Log each request once when `setupAxiosLogger` and `setupNetworkLogger` are both used
+
+### Later
+
+* [ ] Screen navigation history
+* [ ] WebSocket logging
+* [ ] Light theme and custom colors
+
+See the [changelog](CHANGELOG.md) for what has already shipped.
 
 ---
 

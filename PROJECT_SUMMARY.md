@@ -325,17 +325,7 @@ Complete example in `/example`:
 
 ## Future Enhancements
 
-Potential roadmap:
-1. Fetch API support (in addition to Axios)
-2. Export logs to file
-3. Share logs via email
-4. Log persistence (AsyncStorage)
-5. Custom log levels
-6. Performance metrics
-7. Screenshot on error
-8. Remote logging endpoint
-9. Advanced filtering
-10. Log statistics
+See the [roadmap in the README](README.md#roadmap).
 
 ## Dependencies
 

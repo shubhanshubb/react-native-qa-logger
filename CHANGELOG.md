@@ -63,14 +63,6 @@ All notable changes to this project will be documented in this file.
 - Expanded network logging details with request duration and response metadata
 - Improved console usability for larger log volumes and long-running QA sessions
 
-### Planned
-- Redesigned debug console UI
-- More "copy as" formats for network requests (`fetch()` snippet, HAR entry)
-- "Copy as cURL" for the full session (batch export all network calls)
-- Opt-in raw (unredacted) cURL/headers for local debugging
-- Screenshot capture from inside the debug console
-- Lightweight performance metrics for key screens or requests
-
 ## [1.0.6] - 2026-03-28
 
 ### Changed
