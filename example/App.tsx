@@ -10,7 +10,7 @@ import axios from 'axios';
 import {
   logger,
   setupNetworkLogger,
-  setupAxiosLogger,
+  setupConsoleLogger,
   setupErrorHandlers,
   DebugButton,
   DebugConsole,
@@ -28,11 +28,8 @@ setupNetworkLogger({
   maxBodyLength: 5000,
 });
 
-// Optional: also attach directly to this Axios instance
-setupAxiosLogger(apiClient, {
-  sensitiveHeaders: ['authorization', 'api-key'],
-  maxBodyLength: 5000,
-});
+// Show console.log/info/warn/error in the debug console
+setupConsoleLogger();
 
 // Setup error handlers (captures JS errors and logs them to the debug console)
 setupErrorHandlers();
@@ -65,6 +62,11 @@ const App: React.FC = () => {
     } catch (error) {
       logger.error('Failed to fetch posts', error);
     }
+  };
+
+  const handleNativeFetch = async () => {
+    const response = await fetch('https://jsonplaceholder.typicode.com/todos/1?source=fetch');
+    console.log('Todo loaded:', await response.json());
   };
 
   const handleCreatePost = async () => {
@@ -137,6 +139,10 @@ const App: React.FC = () => {
               <Text style={styles.buttonText}>Fetch Posts (GET)</Text>
             </TouchableOpacity>
 
+            <TouchableOpacity style={styles.button} onPress={handleNativeFetch}>
+              <Text style={styles.buttonText}>Fetch Todo (fetch API)</Text>
+            </TouchableOpacity>
+
             <TouchableOpacity style={styles.button} onPress={handleCreatePost}>
               <Text style={styles.buttonText}>Create Post (POST)</Text>
             </TouchableOpacity>
@@ -195,7 +201,7 @@ const App: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'white',
+    backgroundColor: '#0A0A0A',
     paddingTop: 50,
   },
   scrollContent: {
