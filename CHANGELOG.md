@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.3.0] - 2026-12-28
+
+### Added
+- `setupConsoleLogger()` shows `console.log/info/warn/error` in the debug console
+- `logger.exportHar()` and **Share HAR**: open the session in Chrome DevTools, Charles or Proxyman
+- `logger.exportCurl()` and **Copy all as cURL** for the whole session
+- `buildFetchSnippet()` and a **fetch()** copy button on network logs
+- Unhandled promise rejections are captured by `setupErrorHandlers()` (Hermes)
+- Request and response headers are shown on network logs
+- Swipe down to close the debug console
+- A hidden debug button returns when the app is reopened, or with `showDebugButton()`
+- Install prompt for AI coding tools in the README
+- Automated tests (`npm test`)
+
+### Changed
+- Redesigned debug console and floating button: compact list, color-coded filters and new icons
+- Long bodies can be expanded in full
+- `logger.subscribe()` listeners now run just after a log is added, once per burst, instead of synchronously for every log
+- `fetch` responses are returned to the app without waiting for the body to be logged
+
+### Fixed
+- Every `fetch` call was logged twice when using `setupNetworkLogger()`
+- Timed-out and aborted requests were not logged
+- An object used in two places was exported as `[Circular]`, losing its data
+- Text and markdown QA reports left out status, headers, bodies and errors of network logs
+- Lowering `maxLogs` did not trim logs already recorded
+- Response headers containing `: ` were dropped for `XMLHttpRequest`
+- Expanding a log whose data is `0` crashed the debug console
+
 ## [1.2.0] - 2026-09-16
 
 ### Added

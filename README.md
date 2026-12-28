@@ -36,11 +36,13 @@ One button. One console. All logs. All network calls. All errors.
 * Floating Draggable Debug Button (snap-to-edge)
 * Universal Network Logging for `fetch`, `XMLHttpRequest`, and Axios
 * Global JS Error & Promise Rejection Capture
+* Console Capture (`console.log/info/warn/error`)
 * Color Coded Logs
 * Expandable Log Items
 * Search & Filter (All, Network, Errors)
 * Export logs as JSON for bug reports & QA handoff
 * Copy / Share individual logs or the full console output
+* Copy requests as cURL or `fetch()`, or export the session as HAR
 * Optional log persistence across app restarts
 * Rich network metadata (duration, content-type, request/response size)
 * Zero Production Impact (Disabled in Prod)
@@ -55,6 +57,46 @@ One button. One console. All logs. All network calls. All errors.
 npm install react-native-qa-logger
 # or
 yarn add react-native-qa-logger
+```
+
+### Install with an AI assistant
+
+Paste this into any AI coding tool that can edit your project:
+
+```text
+Add react-native-qa-logger to this React Native app.
+
+1. Find out which package manager the project uses and install
+   react-native-qa-logger and @react-native-clipboard/clipboard with it.
+   If the project has an ios folder, run pod install there.
+2. In the app's entry file or root component, outside any component and before
+   any network request is made, add:
+
+   import {
+     setupNetworkLogger, setupErrorHandlers, setupConsoleLogger,
+     DebugButton, DebugConsole,
+   } from 'react-native-qa-logger';
+
+   setupNetworkLogger();
+   setupErrorHandlers();
+   setupConsoleLogger();
+
+3. In the root component, add
+   const [debugVisible, setDebugVisible] = useState(false);
+   and render these last, above all other content, inside a parent view with
+   flex: 1:
+
+   <DebugButton onPress={() => setDebugVisible(true)} />
+   <DebugConsole visible={debugVisible} onClose={() => setDebugVisible(false)} />
+
+4. Do not call setupAxiosLogger: setupNetworkLogger already logs Axios, and
+   using both logs each request twice.
+5. If the app sends secrets in custom headers, pass their names:
+   setupNetworkLogger({ sensitiveHeaders: ['x-my-token'] }).
+6. Do not change anything else. The logger only runs in development builds.
+
+Then run the type checker, rebuild the native app, and tell me which files you
+changed.
 ```
 
 ---
@@ -112,7 +154,7 @@ setupNetworkLogger({
 });
 ```
 
-If you use a custom Axios instance and want instance-level interceptors as well:
+This already covers Axios. To log only one Axios instance, use `setupAxiosLogger` **instead** (using both logs each request twice):
 
 ```ts
 import axios from 'axios';
@@ -138,8 +180,22 @@ setupErrorHandlers();
 Captures:
 
 * Global JS errors
-* Unhandled promise rejections
-* Console errors
+* Unhandled promise rejections (Hermes)
+
+---
+
+## Console Capture
+
+Show your app's existing `console` calls in the debug console. They still reach Metro and LogBox:
+
+```ts
+import { setupConsoleLogger } from 'react-native-qa-logger';
+
+setupConsoleLogger(); // log, info, warn and error
+setupConsoleLogger({ levels: ['warn', 'error'] }); // or only some
+```
+
+Use `restoreConsoleLogger()` to turn it off.
 
 ---
 
@@ -151,6 +207,14 @@ Draggable floating debug button.
 
 ```tsx
 <DebugButton onPress={() => setVisible(true)} />
+```
+
+Drag it onto the ✕ at the bottom of the screen to hide it. It comes back when the app is reopened from the background, or when you call:
+
+```ts
+import { showDebugButton } from 'react-native-qa-logger';
+
+showDebugButton();
 ```
 
 ---
@@ -223,6 +287,18 @@ const cmd = buildCurlCommand(networkLog);
 
 > Sensitive headers are redacted in the generated `curl` (shown as `[REDACTED]`), so you can safely paste it into a bug report — fill in real credentials before running.
 
+Use **fetch()** to copy a request as JavaScript. On the **Network** tab, **Share HAR** and **Copy all as cURL** export the whole session:
+
+```ts
+import { buildFetchSnippet } from 'react-native-qa-logger';
+
+const snippet = buildFetchSnippet(networkLog);
+const har = logger.exportHar();   // opens in Chrome DevTools, Charles, Proxyman
+const script = logger.exportCurl(); // one curl command per request
+```
+
+> Only sensitive **headers** are redacted. Request and response bodies and URLs are exported as they are, so check them before sharing.
+
 You can also copy/share programmatically:
 
 ```ts
@@ -293,9 +369,10 @@ For feature requests, integrations, paid support, or consulting — feel free to
 * [x] Share logs
 * [x] Copy request as cURL
 * [x] Log persistence
-* [ ] Redesigned debug console UI
-* [ ] Copy as `fetch()` snippet / HAR export
-* [ ] Batch "copy as cURL" for a whole session
+* [x] Redesigned debug console UI
+* [x] Copy as `fetch()` snippet / HAR export
+* [x] Console capture
+* [x] Batch "copy as cURL" for a whole session
 * [ ] Opt-in raw (unredacted) cURL for local debugging
 * [ ] Performance metrics
 * [ ] Screenshot capture
