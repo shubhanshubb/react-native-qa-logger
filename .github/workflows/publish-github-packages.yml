@@ -1,3 +1,5 @@
+# Runs when you publish a GitHub Release, when the npm workflow finishes a
+# manual release, or manually from the Actions tab.
 name: Publish to GitHub Packages
 on:
   release:
@@ -10,19 +12,25 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
+          package-manager-cache: false # no shared cache in a publish job
           registry-url: 'https://npm.pkg.github.com'
           scope: '@shubhanshubb'
       - run: npm ci                           # lockfile install: reproducible @types tree
-      - run: npm run build
+      - run: npm test                         # builds, then runs the tests
       - run: npm pkg set name=@shubhanshubb/react-native-qa-logger
       - run: npm pkg set publishConfig.registry=https://npm.pkg.github.com
       - name: Publish
         run: |
           VERSION="$(node -p "require('./package.json').version")"
+          # A release and a manual run can both start this workflow
+          if npm view "@shubhanshubb/react-native-qa-logger@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::$VERSION is already on GitHub Packages, nothing to publish."
+            exit 0
+          fi
           if [[ "$VERSION" == *-* ]]; then
             npm publish --tag alpha
           else

@@ -1,4 +1,5 @@
 import { logger } from './logger';
+import { withoutConsoleCapture } from './console';
 
 /**
  * Original error handler reference
@@ -67,10 +68,55 @@ function getErrorUtils(): any {
   }
 }
 
+let rejectionTrackerInstalled = false;
+
 /**
- * Setup global error handlers
- * Note: This only sets up the global error handler, not console.error override
- * to avoid conflicts with React Native's new architecture
+ * An error carrying the rejection's own stack, so LogBox points at the app
+ * code that failed instead of at this file.
+ */
+function toConsoleError(message: string, rejection: any): Error | string {
+  if (!(rejection instanceof Error) || !rejection.stack) return message;
+  const error = new Error(message);
+  error.stack = rejection.stack;
+  return error;
+}
+
+/**
+ * Log unhandled promise rejections (Hermes only).
+ *
+ * Hermes keeps a single tracker, so this replaces React Native's own. The
+ * rejection is still sent to console.error, which keeps the LogBox warning.
+ */
+function trackPromiseRejections(): void {
+  const hermes = (global as any).HermesInternal;
+  if (rejectionTrackerInstalled || typeof hermes?.enablePromiseRejectionTracker !== 'function') {
+    return;
+  }
+
+  try {
+    hermes.enablePromiseRejectionTracker({
+      allRejections: true,
+      onUnhandled: (id: number, rejection: any) => {
+        const message = extractErrorMessage(rejection);
+        if (isSetup) {
+          logger.error(`Unhandled promise rejection: ${message}`, rejection);
+        }
+        // Already logged above, so keep console capture from adding it again
+        withoutConsoleCapture(() =>
+          console.error(toConsoleError(`Uncaught (in promise, id: ${id}): ${message}`, rejection))
+        );
+      },
+      onHandled: () => {},
+    });
+    rejectionTrackerInstalled = true;
+  } catch {
+    // Not supported by this Hermes version
+  }
+}
+
+/**
+ * Setup global error handlers: uncaught JS errors and, on Hermes, unhandled
+ * promise rejections. console.error is not patched here.
  */
 export function setupErrorHandlers(): void {
   if (!logger.isEnabled() || isSetup) {
@@ -81,6 +127,11 @@ export function setupErrorHandlers(): void {
 
   // Delay setup to avoid initialization race conditions
   setTimeout(() => {
+    // Restored again before this ran
+    if (!isSetup) return;
+
+    trackPromiseRejections();
+
     const ErrorUtils = getErrorUtils();
 
     if (ErrorUtils && typeof ErrorUtils.getGlobalHandler === 'function') {

@@ -1,20 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import {
+  ActivityIndicator,
+  Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import axios from 'axios';
 import {
   logger,
   setupNetworkLogger,
-  setupAxiosLogger,
+  setupConsoleLogger,
   setupErrorHandlers,
   DebugButton,
   DebugConsole,
 } from 'react-native-qa-logger';
+// Internal icon component, reused here so the example matches the console
+import { Icon } from '../src/Icon';
+import type { IconName } from '../src/icons';
 
 // Create axios instance
 const apiClient = axios.create({
@@ -28,219 +33,289 @@ setupNetworkLogger({
   maxBodyLength: 5000,
 });
 
-// Optional: also attach directly to this Axios instance
-setupAxiosLogger(apiClient, {
-  sensitiveHeaders: ['authorization', 'api-key'],
-  maxBodyLength: 5000,
-});
+// Show console.log/info/warn/error in the debug console
+setupConsoleLogger();
 
 // Setup error handlers (captures JS errors and logs them to the debug console)
 setupErrorHandlers();
+
+const COLORS = {
+  background: '#0B0C0E',
+  surface: '#15171A',
+  line: 'rgba(255, 255, 255, 0.08)',
+  text: '#F2F3F5',
+  muted: '#8A919B',
+  teal: '#00D4AA',
+  violet: '#9B8CFF',
+  amber: '#F5B547',
+  coral: '#FF6B6B',
+};
+
+interface Item {
+  title: string;
+  detail: string;
+  icon: IconName;
+  color: string;
+  /** Returns a short result to show on the row */
+  run: () => string | Promise<string>;
+}
+
+const SECTIONS: Array<{ title: string; items: Item[] }> = [
+  {
+    title: 'Requests',
+    items: [
+      {
+        title: 'Get users',
+        detail: 'Axios  ·  GET /users',
+        icon: 'archive',
+        color: COLORS.teal,
+        run: async () => {
+          const response = await apiClient.get('/users');
+          logger.info(`Fetched ${response.data.length} users`, { count: response.data.length });
+          return String(response.status);
+        },
+      },
+      {
+        title: 'Get a todo',
+        detail: 'fetch  ·  GET /todos/1',
+        icon: 'archive',
+        color: COLORS.teal,
+        run: async () => {
+          const response = await fetch('https://jsonplaceholder.typicode.com/todos/1?source=fetch');
+          console.log('Todo loaded:', await response.json());
+          return String(response.status);
+        },
+      },
+      {
+        title: 'Create a post',
+        detail: 'Axios  ·  POST /posts',
+        icon: 'share',
+        color: COLORS.violet,
+        run: async () => {
+          const response = await apiClient.post('/posts', {
+            title: 'Test post',
+            body: 'Sent from the QA Logger example',
+            userId: 1,
+          });
+          return String(response.status);
+        },
+      },
+      {
+        title: 'Request a missing page',
+        detail: 'Axios  ·  returns 404',
+        icon: 'warning',
+        color: COLORS.amber,
+        run: async () => {
+          const response = await apiClient.get('/missing', { validateStatus: () => true });
+          return String(response.status);
+        },
+      },
+    ],
+  },
+  {
+    title: 'Logs',
+    items: [
+      {
+        title: 'Log info',
+        detail: 'logger.info()',
+        icon: 'info',
+        color: COLORS.violet,
+        run: () => {
+          logger.info('Opened the cart', { items: 3, total: 42.5 });
+          return 'Logged';
+        },
+      },
+      {
+        title: 'Log a warning',
+        detail: 'console.warn()',
+        icon: 'warning',
+        color: COLORS.amber,
+        run: () => {
+          console.warn('Slow response', { duration: 4800 });
+          return 'Logged';
+        },
+      },
+    ],
+  },
+  {
+    title: 'Errors',
+    items: [
+      {
+        title: 'Throw an error',
+        detail: 'Uncaught JavaScript error',
+        icon: 'error',
+        color: COLORS.coral,
+        run: () => {
+          setTimeout(() => {
+            throw new Error('Test error from the example');
+          }, 0);
+          return 'Thrown';
+        },
+      },
+      {
+        title: 'Reject a promise',
+        detail: 'Unhandled promise rejection',
+        icon: 'error',
+        color: COLORS.coral,
+        run: () => {
+          Promise.reject(new Error('Payment session expired'));
+          return 'Rejected';
+        },
+      },
+    ],
+  },
+];
+
+const Row: React.FC<{ item: Item; first: boolean }> = ({ item, first }) => {
+  const [result, setResult] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handlePress = async () => {
+    setLoading(true);
+    try {
+      setResult(await item.run());
+    } catch (error) {
+      logger.error(`${item.title} failed`, error);
+      setResult('Failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.row, !first && styles.rowLine, pressed && styles.pressed]}
+      onPress={handlePress}
+      disabled={loading}
+      accessibilityRole="button"
+      accessibilityLabel={item.title}
+    >
+      <View style={[styles.rowIcon, { backgroundColor: `${item.color}1F` }]}>
+        <Icon name={item.icon} size={19} color={item.color} />
+      </View>
+      <View style={styles.rowText}>
+        <Text style={styles.rowTitle}>{item.title}</Text>
+        <Text style={styles.rowDetail}>{item.detail}</Text>
+      </View>
+      {loading ? (
+        <ActivityIndicator size="small" color={item.color} />
+      ) : (
+        <Text style={[styles.result, { color: item.color }]}>{result}</Text>
+      )}
+    </Pressable>
+  );
+};
 
 const App: React.FC = () => {
   const [consoleVisible, setConsoleVisible] = useState(false);
 
   useEffect(() => {
-    // Log app startup
-    logger.info('App started successfully');
+    logger.info('App started');
   }, []);
 
-  const handleFetchUsers = async () => {
-    try {
-      logger.info('Fetching users from API...');
-      const response = await apiClient.get('/users');
-      logger.info(`Fetched ${response.data.length} users`, {
-        count: response.data.length,
-      });
-    } catch (error) {
-      logger.error('Failed to fetch users', error);
-    }
-  };
-
-  const handleFetchPosts = async () => {
-    try {
-      logger.info('Fetching posts from API...');
-      const response = await apiClient.get('/posts');
-      logger.info(`Fetched ${response.data.length} posts`);
-    } catch (error) {
-      logger.error('Failed to fetch posts', error);
-    }
-  };
-
-  const handleCreatePost = async () => {
-    try {
-      logger.info('Creating new post...');
-      const newPost = {
-        title: 'Test Post',
-        body: 'This is a test post from QA Logger example',
-        userId: 1,
-      };
-      const response = await apiClient.post('/posts', newPost);
-      logger.info('Post created successfully', { postId: response.data.id });
-    } catch (error) {
-      logger.error('Failed to create post', error);
-    }
-  };
-
-  const handleTriggerError = () => {
-    logger.warn('Triggering intentional error...');
-    // This will trigger the global error handler
-    throw new Error('This is a test error!');
-  };
-
-  const handleLogWarning = () => {
-    logger.warn('This is a warning message', {
-      component: 'App',
-      action: 'handleLogWarning',
-    });
-  };
-
-  const handleLogInfo = () => {
-    logger.info('This is an info message', {
-      timestamp: new Date().toISOString(),
-      data: { foo: 'bar', nested: { value: 123 } },
-    });
-  };
-
-  const handlePromiseRejection = () => {
-    logger.warn('Triggering promise rejection...');
-    Promise.reject(new Error('Unhandled promise rejection test'));
-  };
-
-  const handleNetworkError = async () => {
-    try {
-      logger.info('Triggering network error...');
-      await apiClient.get('/invalid-endpoint-404');
-    } catch (error) {
-      logger.info('Network error handled');
-    }
-  };
-
   return (
-      <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          <View style={styles.header}>
-            <Text style={styles.title}>QA Logger Example</Text>
-            <Text style={styles.subtitle}>
-              Tap the floating debug button to view logs
-            </Text>
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" />
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.title}>QA Logger</Text>
+        <Text style={styles.subtitle}>
+          Run anything below, then open the console with the floating button.
+        </Text>
+
+        {SECTIONS.map(section => (
+          <View key={section.title} style={styles.section}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <View style={styles.group}>
+              {section.items.map((item, index) => (
+                <Row key={item.title} item={item} first={index === 0} />
+              ))}
+            </View>
           </View>
+        ))}
+      </ScrollView>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Network Requests</Text>
-
-            <TouchableOpacity style={styles.button} onPress={handleFetchUsers}>
-              <Text style={styles.buttonText}>Fetch Users (GET)</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.button} onPress={handleFetchPosts}>
-              <Text style={styles.buttonText}>Fetch Posts (GET)</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.button} onPress={handleCreatePost}>
-              <Text style={styles.buttonText}>Create Post (POST)</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.button} onPress={handleNetworkError}>
-              <Text style={styles.buttonText}>Trigger Network Error</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Manual Logging</Text>
-
-            <TouchableOpacity style={styles.button} onPress={handleLogInfo}>
-              <Text style={styles.buttonText}>Log Info Message</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.button} onPress={handleLogWarning}>
-              <Text style={styles.buttonText}>Log Warning Message</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Error Testing</Text>
-
-            <TouchableOpacity
-              style={[styles.button, styles.dangerButton]}
-              onPress={handleTriggerError}
-            >
-              <Text style={styles.buttonText}>Trigger JS Error</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.button, styles.dangerButton]}
-              onPress={handlePromiseRejection}
-            >
-              <Text style={styles.buttonText}>Trigger Promise Rejection</Text>
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
-
-        {/* Debug Button - with custom memoji icon */}
-        <DebugButton
-          onPress={() => setConsoleVisible(true)}
-          icon="👨‍💻"
-        />
-
-        {/* Debug Console */}
-        <DebugConsole
-          visible={consoleVisible}
-          onClose={() => setConsoleVisible(false)}
-        />
-      </View>
+      <DebugButton onPress={() => setConsoleVisible(true)} />
+      <DebugConsole visible={consoleVisible} onClose={() => setConsoleVisible(false)} />
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'white',
-    paddingTop: 50,
+    backgroundColor: COLORS.background,
   },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 100,
-  },
-  header: {
-    marginBottom: 24,
+  content: {
+    paddingTop: 76,
+    paddingHorizontal: 20,
+    // Lets the last row scroll clear of the floating button
+    paddingBottom: 200,
   },
   title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    marginBottom: 8,
+    fontSize: 32,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    color: COLORS.text,
   },
   subtitle: {
-    fontSize: 14,
-    color: '#B0B0B0',
+    marginTop: 6,
+    fontSize: 15,
+    lineHeight: 21,
+    color: COLORS.muted,
   },
   section: {
-    marginBottom: 24,
+    marginTop: 26,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#00D4AA',
-    marginBottom: 12,
-  },
-  button: {
-    backgroundColor: '#1E1E1E',
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    borderRadius: 12,
     marginBottom: 10,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#00D4AA',
-  },
-  dangerButton: {
-    borderColor: '#FF6B6B',
-  },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
+    color: COLORS.muted,
+  },
+  group: {
+    overflow: 'hidden',
+    borderRadius: 18,
+    backgroundColor: COLORS.surface,
+  },
+  row: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  rowLine: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.line,
+  },
+  pressed: {
+    opacity: 0.6,
+  },
+  rowIcon: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 11,
+  },
+  rowText: {
+    flex: 1,
+  },
+  rowTitle: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: COLORS.text,
+  },
+  rowDetail: {
+    marginTop: 2,
+    fontSize: 13,
+    color: COLORS.muted,
+  },
+  result: {
+    fontSize: 14,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 });
 
