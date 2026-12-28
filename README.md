@@ -171,6 +171,57 @@ setupAxiosLogger(apiClient, {
 
 ---
 
+### Copy with real credentials
+
+Copied requests have sensitive headers redacted. For local debugging you can also keep the real values, which adds a **Raw cURL** button:
+
+```ts
+setupNetworkLogger({ allowRawCopy: true });
+```
+
+The values stay in memory. They are never exported, shared with a log or persisted, but a copied raw command contains them, so don't paste it into a bug report.
+
+---
+
+## Performance
+
+```tsx
+import { measure, startTimer, useScreenTimer } from 'react-native-qa-logger';
+
+const user = await measure('Load user', () => api.getUser()); // sync or async
+
+const stop = startTimer('Checkout');
+stop(); // logs and returns the milliseconds
+
+function ProfileScreen() {
+  const { data } = useProfile();
+  useScreenTimer('Profile', Boolean(data)); // first render until data is shown
+}
+```
+
+Timings appear under **Speed** in the console. The **Network** tab shows failed, average and slowest requests, also available from `logger.getNetworkStats()`.
+
+---
+
+## Screenshots
+
+Capturing the screen needs native code, so this is optional. Install a library such as `react-native-view-shot` and connect it once:
+
+```ts
+import { captureScreen } from 'react-native-view-shot';
+import { setScreenshotProvider } from 'react-native-qa-logger';
+
+setScreenshotProvider({
+  capture: () => captureScreen({ format: 'jpg', quality: 0.8 }),
+});
+```
+
+A camera button appears in the console. It hides the console, captures your app and adds the image to the logs. On iOS the image opens in the share sheet. On Android, pass a `share: uri => ...` function to share the file, because React Native's own share sheet only supports text there.
+
+Log exports contain the image's file path, not the image itself.
+
+---
+
 ## Error Capture
 
 ```ts
@@ -373,9 +424,9 @@ For feature requests, integrations, paid support, or consulting — feel free to
 * [x] Copy as `fetch()` snippet / HAR export
 * [x] Console capture
 * [x] Batch "copy as cURL" for a whole session
-* [ ] Opt-in raw (unredacted) cURL for local debugging
-* [ ] Performance metrics
-* [ ] Screenshot capture
+* [x] Opt-in raw (unredacted) cURL for local debugging
+* [x] Performance metrics
+* [x] Screenshot capture
 
 ---
 
