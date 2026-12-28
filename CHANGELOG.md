@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.0] - 2026-12-28
+
+### Added
+- `allowRawCopy` option and **Raw cURL**: copy a request with its real credentials. Off by default; the values stay in memory and are never exported, shared with a log or persisted
+- `startTimer()`, `measure()` and `useScreenTimer()`, with a **Speed** filter in the console
+- `logger.getNetworkStats()`, and failed, average and slowest requests on the Network tab
+- `setScreenshotProvider()` and `takeScreenshot()`: capture the app from the console and keep the image with the logs
+
 ## [1.3.0] - 2026-12-28
 
 ### Added
@@ -54,14 +62,6 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - Expanded network logging details with request duration and response metadata
 - Improved console usability for larger log volumes and long-running QA sessions
-
-### Planned
-- Redesigned debug console UI
-- More "copy as" formats for network requests (`fetch()` snippet, HAR entry)
-- "Copy as cURL" for the full session (batch export all network calls)
-- Opt-in raw (unredacted) cURL/headers for local debugging
-- Screenshot capture from inside the debug console
-- Lightweight performance metrics for key screens or requests
 
 ## [1.0.6] - 2026-03-28
 

@@ -116,7 +116,7 @@ export function buildHar(logs: NetworkLogEntry[]): string {
   });
 
   return JSON.stringify(
-    { log: { version: '1.2', creator: { name: 'react-native-qa-logger', version: '1.3.0' }, entries } },
+    { log: { version: '1.2', creator: { name: 'react-native-qa-logger', version: '1.4.0' }, entries } },
     null,
     2
   );

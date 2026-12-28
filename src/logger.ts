@@ -1,5 +1,8 @@
 import {
   isNetworkLog,
+  isPerformanceLog,
+  NetworkStats,
+  PerformanceLogEntry,
   LogEntry,
   LogLevel,
   NetworkLogEntry,
@@ -14,6 +17,7 @@ import {
 } from './types';
 import { safeStringify } from './serialize';
 import { shareText } from './share';
+import { keepRawHeaders } from './rawHeaders';
 import { buildCurlScript, buildHar } from './format';
 
 const DEFAULT_PERSIST_KEY = '@qa-logger/logs';
@@ -229,7 +233,10 @@ class QALogger {
   /**
    * Log a network request
    */
-  network(networkLog: Omit<NetworkLogEntry, 'id' | 'timestamp' | 'level'>): void {
+  network(
+    networkLog: Omit<NetworkLogEntry, 'id' | 'timestamp' | 'level'>,
+    rawRequestHeaders?: Record<string, string>
+  ): void {
     if (!this.enabled) return;
 
     const log: NetworkLogEntry = {
@@ -239,7 +246,67 @@ class QALogger {
       ...networkLog,
     };
 
+    if (rawRequestHeaders) {
+      keepRawHeaders(log, rawRequestHeaders);
+    }
     this.addLog(log);
+  }
+
+  /**
+   * Log how long something took, in milliseconds
+   */
+  performance(name: string, duration: number, data?: any): void {
+    if (!this.enabled) return;
+
+    const log: PerformanceLogEntry = {
+      id: this.generateId(),
+      timestamp: Date.now(),
+      level: LogLevel.PERFORMANCE,
+      message: name,
+      duration,
+      data,
+    };
+
+    this.addLog(log);
+  }
+
+  /**
+   * Log a captured screenshot
+   */
+  screenshot(uri: string): void {
+    this.addLog({
+      id: this.generateId(),
+      timestamp: Date.now(),
+      level: LogLevel.INFO,
+      message: 'Screenshot',
+      screenshotUri: uri,
+    });
+  }
+
+  /**
+   * Timing and failures of the recorded network requests
+   */
+  getNetworkStats(): NetworkStats {
+    const requests = this.logs.filter(isNetworkLog);
+    const stats: NetworkStats = {
+      count: requests.length,
+      failed: requests.filter(log => !log.statusCode || log.statusCode >= 400).length,
+    };
+
+    let total = 0;
+    let timed = 0;
+    requests.forEach(({ method, url, duration }) => {
+      if (duration === undefined) return;
+      total += duration;
+      timed += 1;
+      if (!stats.slowest || duration > stats.slowest.duration) {
+        stats.slowest = { method, url, duration };
+      }
+    });
+    if (timed > 0) {
+      stats.average = total / timed;
+    }
+    return stats;
   }
 
   /**
@@ -259,6 +326,10 @@ class QALogger {
 
     if (filter === 'network') {
       return this.logs.filter(log => log.level === LogLevel.NETWORK);
+    }
+
+    if (filter === 'performance') {
+      return this.logs.filter(log => log.level === LogLevel.PERFORMANCE);
     }
 
     if (filter === 'errors') {
@@ -341,6 +412,7 @@ class QALogger {
       warn: 0,
       error: 0,
       network: 0,
+      performance: 0,
     };
 
     if (logs.length === 0) {
@@ -352,6 +424,7 @@ class QALogger {
       if (log.level === LogLevel.WARN) summary.warn += 1;
       if (log.level === LogLevel.ERROR) summary.error += 1;
       if (log.level === LogLevel.NETWORK) summary.network += 1;
+      if (log.level === LogLevel.PERFORMANCE) summary.performance += 1;
     }
 
     const timestamps = logs
@@ -491,6 +564,7 @@ class QALogger {
         lines.push(`- Warn: ${summary.warn}`);
         lines.push(`- Error: ${summary.error}`);
         lines.push(`- Network: ${summary.network}`);
+        lines.push(`- Performance: ${summary.performance}`);
       } else {
         lines.push('');
         lines.push('Summary:');
@@ -499,6 +573,7 @@ class QALogger {
         lines.push(`  Warn: ${summary.warn}`);
         lines.push(`  Error: ${summary.error}`);
         lines.push(`  Network: ${summary.network}`);
+        lines.push(`  Performance: ${summary.performance}`);
       }
     }
 
@@ -514,13 +589,13 @@ class QALogger {
       if (format === 'markdown') {
         lines.push(`## ${log.level.toUpperCase()} · ${timestamp}`);
         lines.push(`**Message:** ${log.message}`);
-        this.networkDetails(log).forEach(([label, value]) => lines.push(`**${label}:** ${value}`));
+        this.extraDetails(log).forEach(([label, value]) => lines.push(`**${label}:** ${value}`));
         if (log.stackTrace) lines.push(`**Stack:** \n${log.stackTrace}`);
         if (log.data !== undefined) lines.push(`**Data:** ${safeStringify(log.data, 2)}`);
         lines.push('');
       } else {
         lines.push(`[${timestamp}] ${log.level.toUpperCase()} ${log.message}`);
-        this.networkDetails(log).forEach(([label, value]) => lines.push(`  ${label}: ${value}`));
+        this.extraDetails(log).forEach(([label, value]) => lines.push(`  ${label}: ${value}`));
         if (log.stackTrace) lines.push(`  Stack: ${log.stackTrace}`);
         if (log.data !== undefined) lines.push(`  Data: ${safeStringify(log.data, 2)}`);
         lines.push('');
@@ -531,9 +606,10 @@ class QALogger {
   }
 
   /**
-   * Report lines for the network-only fields of a log entry.
+   * Report lines for the network and performance fields of a log entry.
    */
-  private networkDetails(log: LogEntry): Array<[string, string]> {
+  private extraDetails(log: LogEntry): Array<[string, string]> {
+    if (isPerformanceLog(log)) return [['Duration', `${Math.round(log.duration)}ms`]];
     if (!isNetworkLog(log)) return [];
 
     const details: Array<[string, string]> = [];

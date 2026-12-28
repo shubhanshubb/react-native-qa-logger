@@ -171,6 +171,57 @@ setupAxiosLogger(apiClient, {
 
 ---
 
+### Copy with real credentials
+
+Copied requests have sensitive headers redacted. For local debugging you can also keep the real values, which adds a **Raw cURL** button:
+
+```ts
+setupNetworkLogger({ allowRawCopy: true });
+```
+
+The values stay in memory. They are never exported, shared with a log or persisted, but a copied raw command contains them, so don't paste it into a bug report.
+
+---
+
+## Performance
+
+```tsx
+import { measure, startTimer, useScreenTimer } from 'react-native-qa-logger';
+
+const user = await measure('Load user', () => api.getUser()); // sync or async
+
+const stop = startTimer('Checkout');
+stop(); // logs and returns the milliseconds
+
+function ProfileScreen() {
+  const { data } = useProfile();
+  useScreenTimer('Profile', Boolean(data)); // first render until data is shown
+}
+```
+
+Timings appear under **Speed** in the console. The **Network** tab shows failed, average and slowest requests, also available from `logger.getNetworkStats()`.
+
+---
+
+## Screenshots
+
+Capturing the screen needs native code, so this is optional. Install a library such as `react-native-view-shot` and connect it once:
+
+```ts
+import { captureScreen } from 'react-native-view-shot';
+import { setScreenshotProvider } from 'react-native-qa-logger';
+
+setScreenshotProvider({
+  capture: () => captureScreen({ format: 'jpg', quality: 0.8 }),
+});
+```
+
+A camera button appears in the console. It hides the console, captures your app and adds the image to the logs. On iOS the image opens in the share sheet. On Android, pass a `share: uri => ...` function to share the file, because React Native's own share sheet only supports text there.
+
+Log exports contain the image's file path, not the image itself.
+
+---
+
 ## Error Capture
 
 ```ts
@@ -363,19 +414,22 @@ For feature requests, integrations, paid support, or consulting — feel free to
 
 ## Roadmap
 
-* [x] Fetch API logger
-* [x] XMLHttpRequest logger
-* [x] Export logs
-* [x] Share logs
-* [x] Copy request as cURL
-* [x] Log persistence
-* [x] Redesigned debug console UI
-* [x] Copy as `fetch()` snippet / HAR export
-* [x] Console capture
-* [x] Batch "copy as cURL" for a whole session
-* [ ] Opt-in raw (unredacted) cURL for local debugging
-* [ ] Performance metrics
-* [ ] Screenshot capture
+### 1.5.0: ready for QA teams
+
+* [ ] Logging in QA release builds with `logger.configure({ enabled: true })`
+* [ ] Hide secrets in request bodies, response bodies and URLs, not only headers
+* [ ] One-tap bug report: tester's note, device and app details, recent logs and a screenshot
+* [ ] Search inside request and response bodies, and filter by warnings, failed requests and method
+* [ ] Replay a logged request from the console
+* [ ] Log each request once when `setupAxiosLogger` and `setupNetworkLogger` are both used
+
+### Later
+
+* [ ] Screen navigation history
+* [ ] WebSocket logging
+* [ ] Light theme and custom colors
+
+See the [changelog](CHANGELOG.md) for what has already shipped.
 
 ---
 

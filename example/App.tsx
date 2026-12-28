@@ -9,11 +9,15 @@ import {
   View,
 } from 'react-native';
 import axios from 'axios';
+import { captureScreen } from 'react-native-view-shot';
 import {
   logger,
   setupNetworkLogger,
   setupConsoleLogger,
   setupErrorHandlers,
+  setScreenshotProvider,
+  measure,
+  useScreenTimer,
   DebugButton,
   DebugConsole,
 } from 'react-native-qa-logger';
@@ -31,6 +35,13 @@ const apiClient = axios.create({
 setupNetworkLogger({
   sensitiveHeaders: ['authorization', 'api-key'],
   maxBodyLength: 5000,
+  // Adds "Raw cURL" to requests that carry credentials
+  allowRawCopy: true,
+});
+
+// Adds a screenshot button to the debug console
+setScreenshotProvider({
+  capture: () => captureScreen({ format: 'jpg', quality: 0.8 }),
 });
 
 // Show console.log/info/warn/error in the debug console
@@ -70,7 +81,9 @@ const SECTIONS: Array<{ title: string; items: Item[] }> = [
         icon: 'archive',
         color: COLORS.teal,
         run: async () => {
-          const response = await apiClient.get('/users');
+          const response = await apiClient.get('/users', {
+            headers: { Authorization: 'Bearer example-token' },
+          });
           logger.info(`Fetched ${response.data.length} users`, { count: response.data.length });
           return String(response.status);
         },
@@ -133,6 +146,18 @@ const SECTIONS: Array<{ title: string; items: Item[] }> = [
         run: () => {
           console.warn('Slow response', { duration: 4800 });
           return 'Logged';
+        },
+      },
+      {
+        title: 'Time a task',
+        detail: 'measure()',
+        icon: 'timer',
+        color: COLORS.amber,
+        run: async () => {
+          await measure('Sort 100k numbers', async () =>
+            Array.from({ length: 100000 }, Math.random).sort()
+          );
+          return 'Timed';
         },
       },
     ],
@@ -208,6 +233,7 @@ const Row: React.FC<{ item: Item; first: boolean }> = ({ item, first }) => {
 
 const App: React.FC = () => {
   const [consoleVisible, setConsoleVisible] = useState(false);
+  useScreenTimer('Home');
 
   useEffect(() => {
     logger.info('App started');

@@ -6,12 +6,13 @@ export enum LogLevel {
   WARN = 'warn',
   ERROR = 'error',
   NETWORK = 'network',
+  PERFORMANCE = 'performance',
 }
 
 /**
  * Log filter type for filtering logs in the UI
  */
-export type LogFilter = 'all' | 'network' | 'errors';
+export type LogFilter = 'all' | 'network' | 'errors' | 'performance';
 
 /**
  * Base log entry structure
@@ -23,6 +24,8 @@ export interface LogEntry {
   message: string;
   data?: any;
   stackTrace?: string;
+  /** File URI of the image, on screenshot logs */
+  screenshotUri?: string;
 }
 
 /**
@@ -97,8 +100,29 @@ export interface LogSummary {
   warn: number;
   error: number;
   network: number;
+  performance: number;
   newestTimestamp?: number;
   oldestTimestamp?: number;
+}
+
+/**
+ * A timed operation, recorded by `startTimer`, `measure` or `useScreenTimer`.
+ */
+export interface PerformanceLogEntry extends LogEntry {
+  level: LogLevel.PERFORMANCE;
+  /** Milliseconds */
+  duration: number;
+}
+
+/**
+ * Timing of the recorded network requests, in milliseconds.
+ */
+export interface NetworkStats {
+  count: number;
+  /** No response, or a 4xx/5xx status */
+  failed: number;
+  average?: number;
+  slowest?: { method: string; url: string; duration: number };
 }
 
 /**
@@ -147,6 +171,13 @@ export interface QAReportOptions {
  */
 export function isNetworkLog(log: LogEntry): log is NetworkLogEntry {
   return log.level === LogLevel.NETWORK;
+}
+
+/**
+ * Type guard to check if a log entry is a performance log
+ */
+export function isPerformanceLog(log: LogEntry): log is PerformanceLogEntry {
+  return log.level === LogLevel.PERFORMANCE;
 }
 
 /**

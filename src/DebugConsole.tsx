@@ -2,10 +2,12 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import {
   Animated,
   FlatList,
+  Image,
   Modal,
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,7 +15,21 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { logger } from './logger';
-import { LogEntry, LogFilter, LogLevel, NetworkLogEntry, isNetworkLog } from './types';
+import {
+  LogEntry,
+  LogFilter,
+  LogLevel,
+  NetworkLogEntry,
+  isNetworkLog,
+  isPerformanceLog,
+} from './types';
+import { getRawHeaders } from './rawHeaders';
+import {
+  canShareScreenshot,
+  hasScreenshotProvider,
+  shareScreenshot,
+  takeScreenshot,
+} from './screenshot';
 import { copyToClipboard, shareText } from './share';
 import { buildCurlCommand } from './curl';
 import { buildFetchSnippet } from './format';
@@ -50,12 +66,14 @@ const LEVELS: Record<LogLevel, { icon: IconName; color: string }> = {
   [LogLevel.WARN]: { icon: 'warning', color: COLORS.warning },
   [LogLevel.ERROR]: { icon: 'error', color: COLORS.error },
   [LogLevel.NETWORK]: { icon: 'network', color: COLORS.accent },
+  [LogLevel.PERFORMANCE]: { icon: 'timer', color: COLORS.warning },
 };
 
 const FILTERS: Array<{ key: LogFilter; label: string; icon: IconName; color: string }> = [
   { key: 'all', label: 'All', icon: 'list', color: COLORS.violet },
   { key: 'network', label: 'Network', icon: 'network', color: COLORS.accent },
   { key: 'errors', label: 'Errors', icon: 'error', color: COLORS.error },
+  { key: 'performance', label: 'Speed', icon: 'timer', color: COLORS.warning },
 ];
 
 const METHOD_COLORS: Record<string, string> = {
@@ -116,6 +134,7 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [capturing, setCapturing] = useState(false);
   const translateY = useRef(new Animated.Value(sheetHeight)).current;
 
   useEffect(() => {
@@ -197,7 +216,15 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
     }
   }, []);
 
-  if (!isEnabled || !visible) {
+  // Hide the console, wait until it is off screen, then capture the app
+  const captureScreen = () => {
+    setCapturing(true);
+    setTimeout(() => {
+      void takeScreenshot().then(() => setCapturing(false));
+    }, 450);
+  };
+
+  if (!isEnabled || !visible || capturing) {
     return null;
   }
 
@@ -206,7 +233,9 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
     all: summary.total,
     network: summary.network,
     errors: summary.error,
+    performance: summary.performance,
   };
+  const stats = logger.getNetworkStats();
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
@@ -230,6 +259,9 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
                   {logs.length === 1 ? '1 log' : `${logs.length} logs`}
                 </Text>
               </View>
+              {hasScreenshotProvider() && (
+                <IconButton icon="camera" label="Take screenshot" onPress={captureScreen} />
+              )}
               <IconButton
                 icon="share"
                 label="Export logs"
@@ -273,8 +305,17 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
             )}
           </View>
 
-          <View style={styles.filters}>
-            {FILTERS.map(({ key, label, icon, color }) => {
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.filterBar}
+            contentContainerStyle={styles.filters}
+            keyboardShouldPersistTaps="handled"
+          >
+            {FILTERS.filter(
+              // Speed only appears once something has been timed
+              ({ key }) => key !== 'performance' || counts.performance > 0 || key === filter
+            ).map(({ key, label, icon, color }) => {
               const active = key === filter;
               return (
                 <Pressable
@@ -306,8 +347,19 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
+          {filter === 'network' && counts.network > 0 && (
+            <Text style={styles.stats} numberOfLines={1}>
+              {[
+                `${stats.failed} failed`,
+                stats.average !== undefined && `${formatDuration(stats.average)} average`,
+                stats.slowest && `${formatDuration(stats.slowest.duration)} slowest`,
+              ]
+                .filter(Boolean)
+                .join('  ·  ')}
+            </Text>
+          )}
           {filter === 'network' && counts.network > 0 && (
             <View style={styles.sessionActions}>
               <Action
@@ -451,10 +503,11 @@ const LogRow = memo<LogRowProps>(({ log, expanded, copiedAction, onToggle, onCop
   const network = isNetworkLog(log) ? log : null;
   const level = LEVELS[log.level] || LEVELS[LogLevel.INFO];
   const color = network ? statusColor(network) : level.color;
+  const screenshot = log.screenshotUri;
   const url = network && splitUrl(network.url);
   const meta = network
     ? [url?.host, formatDuration(network.duration), formatBytes(network.responseSize)]
-    : [];
+    : [isPerformanceLog(log) && formatDuration(log.duration)];
 
   return (
     <View style={[styles.row, expanded && styles.rowExpanded]}>
@@ -509,6 +562,14 @@ const LogRow = memo<LogRowProps>(({ log, expanded, copiedAction, onToggle, onCop
           ) : (
             hasValue(log.data) && <Detail label="Data" value={log.data} />
           )}
+          {!!screenshot && (
+            <Image
+              source={{ uri: screenshot }}
+              style={styles.screenshot}
+              resizeMode="contain"
+              accessibilityLabel="Screenshot"
+            />
+          )}
           {!!log.stackTrace && <Detail label="Stack trace" value={log.stackTrace} isError />}
 
           <View style={styles.actions}>
@@ -532,6 +593,21 @@ const LogRow = memo<LogRowProps>(({ log, expanded, copiedAction, onToggle, onCop
                 />
               </>
             )}
+            {network && getRawHeaders(network) && (
+              <SmallAction
+                icon="terminal"
+                label="Raw cURL"
+                accessibilityLabel="Copy as cURL with real credentials"
+                copied={copiedAction === 'raw'}
+                onPress={() =>
+                  onCopy(
+                    `${log.id}:raw`,
+                    buildCurlCommand(network, { raw: true }),
+                    'cURL command'
+                  )
+                }
+              />
+            )}
             <View style={styles.spacer} />
             <SmallAction
               icon="copy"
@@ -542,7 +618,11 @@ const LogRow = memo<LogRowProps>(({ log, expanded, copiedAction, onToggle, onCop
             <SmallAction
               icon="share"
               accessibilityLabel="Share log"
-              onPress={() => void shareText(safeStringify(log, 2), 'QA Log')}
+              onPress={() =>
+                void (screenshot && canShareScreenshot()
+                  ? shareScreenshot(screenshot)
+                  : shareText(safeStringify(log, 2), 'QA Log'))
+              }
             />
           </View>
         </View>
@@ -670,11 +750,27 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.text,
   },
+  filterBar: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   filters: {
-    flexDirection: 'row',
     gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+  },
+  stats: {
     marginHorizontal: 20,
-    marginVertical: 12,
+    marginBottom: 12,
+    fontSize: 13,
+    color: COLORS.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  screenshot: {
+    height: 320,
+    marginBottom: 14,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface,
   },
   filter: {
     height: 38,

@@ -2,7 +2,7 @@
 const Module = require('module');
 
 const stubs = {
-  'react-native': { Share: { share: async () => ({}) } },
+  'react-native': { Share: { share: async () => ({}) }, Platform: { OS: 'ios' } },
   '@react-native-clipboard/clipboard': { default: { setString() {} } },
 };
 const load = Module._load;

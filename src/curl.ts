@@ -1,5 +1,6 @@
 import { NetworkLogEntry } from './types';
 import { safeStringify } from './serialize';
+import { getRawHeaders } from './rawHeaders';
 
 /**
  * Escape a value for safe use inside single-quoted shell strings.
@@ -15,14 +16,17 @@ function shellEscape(value: string): string {
  * Note: request headers are stored redacted (sensitive values appear as
  * `[REDACTED]`), so the generated command may need real credentials filled
  * in before it will authenticate — this keeps secrets out of shared logs.
+ *
+ * With `raw`, the real header values are used when `allowRawCopy` kept them.
  */
-export function buildCurlCommand(log: NetworkLogEntry): string {
+export function buildCurlCommand(log: NetworkLogEntry, options: { raw?: boolean } = {}): string {
+  const headers = (options.raw && getRawHeaders(log)) || log.requestHeaders;
   const parts: string[] = [`curl -X ${log.method.toUpperCase()}`];
 
   parts.push(shellEscape(log.url));
 
-  if (log.requestHeaders) {
-    Object.entries(log.requestHeaders).forEach(([key, value]) => {
+  if (headers) {
+    Object.entries(headers).forEach(([key, value]) => {
       parts.push(`-H ${shellEscape(`${key}: ${value}`)}`);
     });
   }
