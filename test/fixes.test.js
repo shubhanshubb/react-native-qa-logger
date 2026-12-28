@@ -46,6 +46,13 @@ test('logs a failed fetch once', async () => {
   assert.equal(logger.getLogCount(), 1);
 });
 
+test("skips React Native's own requests to Metro", async () => {
+  await fetch('http://localhost:8081/symbolicate');
+  xhr('http://localhost:8081/open-stack-frame');
+  await wait(20);
+  assert.equal(logger.getLogCount(), 0);
+});
+
 test('logs each use of a reused XHR once', async () => {
   const request = xhr('https://a.test/1');
   await wait(20);

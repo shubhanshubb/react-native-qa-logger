@@ -71,6 +71,17 @@ function getErrorUtils(): any {
 let rejectionTrackerInstalled = false;
 
 /**
+ * An error carrying the rejection's own stack, so LogBox points at the app
+ * code that failed instead of at this file.
+ */
+function toConsoleError(message: string, rejection: any): Error | string {
+  if (!(rejection instanceof Error) || !rejection.stack) return message;
+  const error = new Error(message);
+  error.stack = rejection.stack;
+  return error;
+}
+
+/**
  * Log unhandled promise rejections (Hermes only).
  *
  * Hermes keeps a single tracker, so this replaces React Native's own. The
@@ -92,7 +103,7 @@ function trackPromiseRejections(): void {
         }
         // Already logged above, so keep console capture from adding it again
         withoutConsoleCapture(() =>
-          console.error(`Uncaught (in promise, id: ${id}): ${message}`)
+          console.error(toConsoleError(`Uncaught (in promise, id: ${id}): ${message}`, rejection))
         );
       },
       onHandled: () => {},

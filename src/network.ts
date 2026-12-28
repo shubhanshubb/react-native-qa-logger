@@ -303,6 +303,9 @@ let originalFetch: typeof fetch | null = null;
 // that request instead of logging it a second time.
 let insideFetch = false;
 
+// Requests React Native makes to Metro in development, not app traffic
+const METRO_REQUEST = /^https?:\/\/[^/]+\/(symbolicate|open-stack-frame|open-url)$/;
+
 const BINARY_CONTENT = /^(image|audio|video|font)\/|octet-stream|pdf|zip/i;
 
 async function readResponseBody(response: Response, contentType: string): Promise<any> {
@@ -351,6 +354,14 @@ export function setupFetchLogger(config: NetworkLoggerConfig = {}): void {
       : input instanceof URL
         ? input.toString()
         : request?.url || String(input);
+    if (METRO_REQUEST.test(url)) {
+      insideFetch = true;
+      try {
+        return originalFetch!(input, init);
+      } finally {
+        insideFetch = false;
+      }
+    }
     const method = init?.method || request?.method || 'GET';
     const mergedHeaders = init?.headers || request?.headers;
 
@@ -490,7 +501,7 @@ export function setupXHRLogger(config: NetworkLoggerConfig = {}): void {
     username?: string | null,
     password?: string | null
   ): void {
-    (this as any).__qaLogger = insideFetch
+    (this as any).__qaLogger = insideFetch || METRO_REQUEST.test(url.toString())
       ? undefined
       : {
           method,
