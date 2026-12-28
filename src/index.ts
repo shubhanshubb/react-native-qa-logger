@@ -16,4 +16,7 @@ export { DebugButton } from './DebugButton';
 export { DebugConsole } from './DebugConsole';
 export { copyToClipboard, shareText, copyOrShare, setClipboard } from './share';
 export { buildCurlCommand } from './curl';
+export { buildFetchSnippet, buildCurlScript, buildHar } from './format';
+export { setupConsoleLogger, restoreConsoleLogger } from './console';
+export type { ConsoleLevel, ConsoleLoggerConfig } from './console';
 export * from './types';

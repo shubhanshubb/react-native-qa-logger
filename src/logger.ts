@@ -14,6 +14,7 @@ import {
 } from './types';
 import { safeStringify } from './serialize';
 import { shareText } from './share';
+import { buildCurlScript, buildHar } from './format';
 
 const DEFAULT_PERSIST_KEY = '@qa-logger/logs';
 const PERSIST_DEBOUNCE_MS = 500;
@@ -26,6 +27,7 @@ class QALogger {
   private maxLogs: number = 1000;
   private enabled: boolean = false;
   private listeners: Set<() => void> = new Set();
+  private notifyTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Persistence
   private storage: StorageAdapter | null = null;
@@ -162,8 +164,7 @@ class QALogger {
     // Persist (debounced) if storage is configured
     this.schedulePersist();
 
-    // Notify listeners
-    this.notifyListeners();
+    this.scheduleNotify();
   }
 
   /**
@@ -305,6 +306,20 @@ class QALogger {
    */
   exportLogs(filter: LogFilter = 'all'): string {
     return safeStringify(this.getExport(filter), 2);
+  }
+
+  /**
+   * Export every network request as a HAR 1.2 archive.
+   */
+  exportHar(): string {
+    return buildHar(this.logs.filter(isNetworkLog));
+  }
+
+  /**
+   * Export every network request as a script of `curl` commands.
+   */
+  exportCurl(): string {
+    return buildCurlScript(this.logs.filter(isNetworkLog));
   }
 
   /**
@@ -556,6 +571,18 @@ class QALogger {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /**
+   * Notify listeners once after a burst of logs. Deferred because a log can be
+   * recorded while React is rendering, when listeners must not set state.
+   */
+  private scheduleNotify(): void {
+    if (this.notifyTimer) return;
+    this.notifyTimer = setTimeout(() => {
+      this.notifyTimer = null;
+      this.notifyListeners();
+    }, 0);
   }
 
   /**

@@ -1,4 +1,5 @@
 import { logger } from './logger';
+import { withoutConsoleCapture } from './console';
 
 /**
  * Original error handler reference
@@ -89,7 +90,10 @@ function trackPromiseRejections(): void {
         if (isSetup) {
           logger.error(`Unhandled promise rejection: ${message}`, rejection);
         }
-        console.error(`Uncaught (in promise, id: ${id}): ${message}`);
+        // Already logged above, so keep console capture from adding it again
+        withoutConsoleCapture(() =>
+          console.error(`Uncaught (in promise, id: ${id}): ${message}`)
+        );
       },
       onHandled: () => {},
     });

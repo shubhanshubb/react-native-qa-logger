@@ -15,6 +15,7 @@ import { logger } from './logger';
 import { LogEntry, LogFilter, LogLevel, isNetworkLog } from './types';
 import { copyToClipboard, shareText } from './share';
 import { buildCurlCommand } from './curl';
+import { buildFetchSnippet } from './format';
 import { safeStringify } from './serialize';
 
 interface DebugConsoleProps {
@@ -159,17 +160,15 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
     void shareText(json, `QA Logs (${activeFilter})`);
   }, [activeFilter]);
 
-  const handleCopyCurl = useCallback((log: LogEntry) => {
-    if (!isNetworkLog(log)) return;
-    const curl = buildCurlCommand(log);
-    const copied = copyToClipboard(curl);
-    if (copied) {
-      setCopiedLogId(`${log.id}:curl`);
+  // Copy text and show "Copied" on the button with this key
+  const copyWithFeedback = useCallback((key: string, text: string, title: string) => {
+    if (copyToClipboard(text)) {
+      setCopiedLogId(key);
       setTimeout(() => {
-        setCopiedLogId(current => (current === `${log.id}:curl` ? null : current));
+        setCopiedLogId(current => (current === key ? null : current));
       }, 1500);
     } else {
-      void shareText(curl, 'cURL command');
+      void shareText(text, title);
     }
   }, []);
 
@@ -354,7 +353,9 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
               {isNetworkLog(item) && (
                 <TouchableOpacity
                   style={styles.logActionButton}
-                  onPress={() => handleCopyCurl(item)}
+                  onPress={() =>
+                    copyWithFeedback(`${item.id}:curl`, buildCurlCommand(item), 'cURL command')
+                  }
                 >
                   {copiedLogId === `${item.id}:curl` ? (
                     <CheckIcon size={14} color={COLORS.success} />
@@ -368,6 +369,23 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
                     ]}
                   >
                     {copiedLogId === `${item.id}:curl` ? 'Copied' : 'cURL'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {isNetworkLog(item) && (
+                <TouchableOpacity
+                  style={styles.logActionButton}
+                  onPress={() =>
+                    copyWithFeedback(`${item.id}:fetch`, buildFetchSnippet(item), 'fetch() snippet')
+                  }
+                >
+                  <Text
+                    style={[
+                      styles.logActionText,
+                      copiedLogId === `${item.id}:fetch` && { color: COLORS.success },
+                    ]}
+                  >
+                    {copiedLogId === `${item.id}:fetch` ? 'Copied' : 'fetch()'}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -487,6 +505,30 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
               color={COLORS.error}
             />
           </View>
+
+          {/* Whole-session network exports */}
+          {activeFilter === 'network' && logger.getFilteredLogs('network').length > 0 && (
+            <View style={styles.sessionActions}>
+              <TouchableOpacity
+                style={styles.logActionButton}
+                onPress={() => void shareText(logger.exportHar(), 'QA session.har')}
+              >
+                <ShareIcon size={14} color={COLORS.textSecondary} />
+                <Text style={styles.logActionText}>Share HAR</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.logActionButton}
+                onPress={() =>
+                  copyWithFeedback('session:curl', logger.exportCurl(), 'cURL commands')
+                }
+              >
+                <CurlIcon size={14} color={COLORS.textSecondary} />
+                <Text style={styles.logActionText}>
+                  {copiedLogId === 'session:curl' ? 'Copied' : 'Copy all as cURL'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Logs List */}
           <FlatList
@@ -1037,13 +1079,21 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     flexShrink: 1,
   },
+  sessionActions: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+  },
   logActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 4,
   },
   logActionButton: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '40%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
