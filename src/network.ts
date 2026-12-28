@@ -1,5 +1,6 @@
 import type { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosError } from 'axios';
 import { logger } from './logger';
+import { safeStringify } from './serialize';
 
 /**
  * Default sensitive headers to filter
@@ -103,7 +104,7 @@ function estimateBodySize(body: any): number | undefined {
   if (body === undefined || body === null) return undefined;
 
   try {
-    const str = typeof body === 'string' ? body : JSON.stringify(body);
+    const str = typeof body === 'string' ? body : safeStringify(body);
     if (str === undefined) return undefined;
 
     // Prefer Blob byte length when available (multi-byte safe)
@@ -123,9 +124,9 @@ function estimateBodySize(body: any): number | undefined {
 function truncateBody(body: any, maxLength: number = 10000): any {
   if (!body) return body;
 
-  const bodyStr = typeof body === 'string' ? body : JSON.stringify(body);
+  const bodyStr = typeof body === 'string' ? body : safeStringify(body);
 
-  if (bodyStr.length > maxLength) {
+  if (bodyStr && bodyStr.length > maxLength) {
     return `${bodyStr.substring(0, maxLength)}... [truncated]`;
   }
 
@@ -135,8 +136,11 @@ function truncateBody(body: any, maxLength: number = 10000): any {
 /**
  * Generate unique request ID
  */
+let requestCounter = 0;
+
 function generateRequestId(config: AxiosRequestConfig): string {
-  return `${config.method}-${config.url}-${Date.now()}`;
+  requestCounter += 1;
+  return `${config.method}-${config.url}-${requestCounter}`;
 }
 
 /**
@@ -294,6 +298,28 @@ export function setupNetworkLogger(
 
 let originalFetch: typeof fetch | null = null;
 
+// React Native's fetch is built on XMLHttpRequest and opens it synchronously.
+// Set while the original fetch is being called, so the XHR logger can skip
+// that request instead of logging it a second time.
+let insideFetch = false;
+
+const BINARY_CONTENT = /^(image|audio|video|font)\/|octet-stream|pdf|zip/i;
+
+async function readResponseBody(response: Response, contentType: string): Promise<any> {
+  if (BINARY_CONTENT.test(contentType)) {
+    return `[${contentType} response]`;
+  }
+  const text = await response.text();
+  if (contentType.includes('json')) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}
+
 /**
  * Setup network logging for global fetch
  * Call this once at app startup to intercept all fetch calls
@@ -341,47 +367,58 @@ export function setupFetchLogger(config: NetworkLoggerConfig = {}): void {
     }
 
     try {
-      const response = await originalFetch!(input, init);
-      const duration = Date.now() - startTime;
-
-      // Clone response to read body without consuming it
-      const clonedResponse = response.clone();
-      let responseBody: any = null;
-
+      let pending: Promise<Response>;
+      insideFetch = true;
       try {
-        const contentType = response.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          responseBody = await clonedResponse.json();
-        } else {
-          responseBody = await clonedResponse.text();
-        }
-      } catch {
-        responseBody = '[Unable to parse response body]';
+        pending = originalFetch!(input, init);
+      } finally {
+        insideFetch = false;
       }
 
-      // Convert Headers to object
-      const responseHeaders: Record<string, string> = {};
-      response.headers.forEach((value, key) => {
-        responseHeaders[key] = value;
-      });
+      const response = await pending;
+      const duration = Date.now() - startTime;
 
-      const contentLength = response.headers.get('content-length');
+      // Read a clone in the background, so logging never delays the app.
+      let clone: Response | null = null;
+      try {
+        clone = response.clone();
+      } catch {
+        // Some responses can't be cloned; log without a body.
+      }
 
-      // Log the network request
-      logger.network({
-        message: `${method.toUpperCase()} ${response.status} ${url}`,
-        url,
-        method: method.toUpperCase(),
-        statusCode: response.status,
-        duration,
-        requestHeaders: filterSensitiveHeaders(normalizeHeaders(mergedHeaders), sensitiveHeaders),
-        requestBody: truncateBody(requestBody, config.maxBodyLength),
-        responseHeaders: filterSensitiveHeaders(responseHeaders, sensitiveHeaders),
-        responseBody: truncateBody(responseBody, config.maxBodyLength),
-        contentType: response.headers.get('content-type') || undefined,
-        requestSize: estimateBodySize(requestInitBody),
-        responseSize: contentLength ? Number(contentLength) : estimateBodySize(responseBody),
-      });
+      const logResponse = async () => {
+        const contentType = response.headers.get('content-type') || '';
+        let responseBody: any = '[Unable to read response body]';
+        if (clone) {
+          try {
+            responseBody = await readResponseBody(clone, contentType);
+          } catch {
+            // Keep the placeholder
+          }
+        }
+
+        const responseHeaders: Record<string, string> = {};
+        response.headers.forEach((value, key) => {
+          responseHeaders[key] = value;
+        });
+        const contentLength = response.headers.get('content-length');
+
+        logger.network({
+          message: `${method.toUpperCase()} ${response.status} ${url}`,
+          url,
+          method: method.toUpperCase(),
+          statusCode: response.status,
+          duration,
+          requestHeaders: filterSensitiveHeaders(normalizeHeaders(mergedHeaders), sensitiveHeaders),
+          requestBody: truncateBody(requestBody, config.maxBodyLength),
+          responseHeaders: filterSensitiveHeaders(responseHeaders, sensitiveHeaders),
+          responseBody: truncateBody(responseBody, config.maxBodyLength),
+          contentType: contentType || undefined,
+          requestSize: estimateBodySize(requestInitBody),
+          responseSize: contentLength ? Number(contentLength) : estimateBodySize(responseBody),
+        });
+      };
+      logResponse().catch(() => {});
 
       return response;
     } catch (error: any) {
@@ -453,12 +490,14 @@ export function setupXHRLogger(config: NetworkLoggerConfig = {}): void {
     username?: string | null,
     password?: string | null
   ): void {
-    (this as any).__qaLogger = {
-      method,
-      url: url.toString(),
-      startTime: 0,
-      requestHeaders: {},
-    };
+    (this as any).__qaLogger = insideFetch
+      ? undefined
+      : {
+          method,
+          url: url.toString(),
+          startTime: 0,
+          requestHeaders: {},
+        };
 
     return originalXHROpen!.call(this, method, url.toString(), async, username, password);
   };
@@ -481,6 +520,9 @@ export function setupXHRLogger(config: NetworkLoggerConfig = {}): void {
 
       // Add load listener
       this.addEventListener('load', function() {
+        // Ignore listeners left over from an earlier use of this XHR
+        if ((this as any).__qaLogger !== qaLogger) return;
+
         const duration = Date.now() - qaLogger.startTime;
 
         let responseBody: any = null;
@@ -512,11 +554,11 @@ export function setupXHRLogger(config: NetworkLoggerConfig = {}): void {
 
         // Parse response headers
         const responseHeaders: Record<string, string> = {};
-        const headerStr = this.getAllResponseHeaders();
+        const headerStr = this.getAllResponseHeaders() || '';
         headerStr.split('\r\n').forEach(line => {
-          const parts = line.split(': ');
-          if (parts.length === 2) {
-            responseHeaders[parts[0]] = parts[1];
+          const separator = line.indexOf(':');
+          if (separator > 0) {
+            responseHeaders[line.slice(0, separator)] = line.slice(separator + 1).trim();
           }
         });
 
@@ -539,18 +581,25 @@ export function setupXHRLogger(config: NetworkLoggerConfig = {}): void {
         });
       });
 
-      // Add error listener
-      this.addEventListener('error', function() {
-        const duration = Date.now() - qaLogger.startTime;
+      // Requests that never got a response
+      const failures: Array<['error' | 'timeout' | 'abort', string]> = [
+        ['error', 'Network request failed'],
+        ['timeout', 'Network request timed out'],
+        ['abort', 'Network request aborted'],
+      ];
+      failures.forEach(([event, error]) => {
+        this.addEventListener(event, () => {
+          if ((this as any).__qaLogger !== qaLogger) return;
 
-        logger.network({
-          message: `${qaLogger.method.toUpperCase()} ERROR ${qaLogger.url}`,
-          url: qaLogger.url,
-          method: qaLogger.method.toUpperCase(),
-          duration,
-          requestHeaders: filterSensitiveHeaders(qaLogger.requestHeaders, sensitiveHeaders),
-          requestBody: truncateBody(qaLogger.requestBody, config.maxBodyLength),
-          error: 'Network request failed',
+          logger.network({
+            message: `${qaLogger.method.toUpperCase()} ERROR ${qaLogger.url}`,
+            url: qaLogger.url,
+            method: qaLogger.method.toUpperCase(),
+            duration: Date.now() - qaLogger.startTime,
+            requestHeaders: filterSensitiveHeaders(qaLogger.requestHeaders, sensitiveHeaders),
+            requestBody: truncateBody(qaLogger.requestBody, config.maxBodyLength),
+            error,
+          });
         });
       });
     }

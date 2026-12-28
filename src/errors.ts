@@ -67,10 +67,41 @@ function getErrorUtils(): any {
   }
 }
 
+let rejectionTrackerInstalled = false;
+
 /**
- * Setup global error handlers
- * Note: This only sets up the global error handler, not console.error override
- * to avoid conflicts with React Native's new architecture
+ * Log unhandled promise rejections (Hermes only).
+ *
+ * Hermes keeps a single tracker, so this replaces React Native's own. The
+ * rejection is still sent to console.error, which keeps the LogBox warning.
+ */
+function trackPromiseRejections(): void {
+  const hermes = (global as any).HermesInternal;
+  if (rejectionTrackerInstalled || typeof hermes?.enablePromiseRejectionTracker !== 'function') {
+    return;
+  }
+
+  try {
+    hermes.enablePromiseRejectionTracker({
+      allRejections: true,
+      onUnhandled: (id: number, rejection: any) => {
+        const message = extractErrorMessage(rejection);
+        if (isSetup) {
+          logger.error(`Unhandled promise rejection: ${message}`, rejection);
+        }
+        console.error(`Uncaught (in promise, id: ${id}): ${message}`);
+      },
+      onHandled: () => {},
+    });
+    rejectionTrackerInstalled = true;
+  } catch {
+    // Not supported by this Hermes version
+  }
+}
+
+/**
+ * Setup global error handlers: uncaught JS errors and, on Hermes, unhandled
+ * promise rejections. console.error is not patched here.
  */
 export function setupErrorHandlers(): void {
   if (!logger.isEnabled() || isSetup) {
@@ -81,6 +112,11 @@ export function setupErrorHandlers(): void {
 
   // Delay setup to avoid initialization race conditions
   setTimeout(() => {
+    // Restored again before this ran
+    if (!isSetup) return;
+
+    trackPromiseRejections();
+
     const ErrorUtils = getErrorUtils();
 
     if (ErrorUtils && typeof ErrorUtils.getGlobalHandler === 'function') {

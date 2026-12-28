@@ -272,7 +272,7 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
                              item.method === 'DELETE' ? COLORS.error : COLORS.warning
                     }]}>{item.method}</Text>
                   </View>
-                  {item.statusCode && (
+                  {!!item.statusCode && (
                     <View style={[styles.statusBadge, { backgroundColor: getStatusColor(item.statusCode) + '20' }]}>
                       <Text style={[styles.statusText, { color: getStatusColor(item.statusCode) }]}>
                         {item.statusCode}
@@ -302,25 +302,25 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
                     )}
                   </View>
                 )}
-                {item.requestBody && (
+                {!!item.requestBody && (
                   <DetailRow
                     label="Request"
                     value={safeStringify(item.requestBody, 2)}
                     monospace
                   />
                 )}
-                {item.responseBody && (
+                {!!item.responseBody && (
                   <DetailRow
                     label="Response"
                     value={safeStringify(item.responseBody, 2)}
                     monospace
                   />
                 )}
-                {item.error && <DetailRow label="Error" value={item.error} isError />}
+                {!!item.error && <DetailRow label="Error" value={item.error} isError />}
               </>
             )}
 
-            {item.data && !isNetworkLog(item) && (
+            {item.data !== undefined && item.data !== null && !isNetworkLog(item) && (
               <DetailRow
                 label="Data"
                 value={safeStringify(item.data, 2)}
@@ -328,7 +328,7 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ visible, onClose, en
               />
             )}
 
-            {item.stackTrace && (
+            {!!item.stackTrace && (
               <DetailRow label="Stack Trace" value={item.stackTrace} monospace isError />
             )}
 

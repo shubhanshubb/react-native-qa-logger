@@ -1,4 +1,5 @@
 import {
+  isNetworkLog,
   LogEntry,
   LogLevel,
   NetworkLogEntry,
@@ -45,6 +46,11 @@ class QALogger {
   configure(config: QALoggerConfig): void {
     if (config.maxLogs !== undefined) {
       this.maxLogs = config.maxLogs;
+      if (this.logs.length > this.maxLogs) {
+        this.logs = this.logs.slice(this.logs.length - this.maxLogs);
+        this.schedulePersist();
+        this.notifyListeners();
+      }
     }
 
     if (config.persistKey) {
@@ -493,11 +499,13 @@ class QALogger {
       if (format === 'markdown') {
         lines.push(`## ${log.level.toUpperCase()} · ${timestamp}`);
         lines.push(`**Message:** ${log.message}`);
+        this.networkDetails(log).forEach(([label, value]) => lines.push(`**${label}:** ${value}`));
         if (log.stackTrace) lines.push(`**Stack:** \n${log.stackTrace}`);
         if (log.data !== undefined) lines.push(`**Data:** ${safeStringify(log.data, 2)}`);
         lines.push('');
       } else {
         lines.push(`[${timestamp}] ${log.level.toUpperCase()} ${log.message}`);
+        this.networkDetails(log).forEach(([label, value]) => lines.push(`  ${label}: ${value}`));
         if (log.stackTrace) lines.push(`  Stack: ${log.stackTrace}`);
         if (log.data !== undefined) lines.push(`  Data: ${safeStringify(log.data, 2)}`);
         lines.push('');
@@ -505,6 +513,27 @@ class QALogger {
     }
 
     return lines.join('\n');
+  }
+
+  /**
+   * Report lines for the network-only fields of a log entry.
+   */
+  private networkDetails(log: LogEntry): Array<[string, string]> {
+    if (!isNetworkLog(log)) return [];
+
+    const details: Array<[string, string]> = [];
+    const add = (label: string, value: any) => {
+      if (value === undefined || value === null || value === '') return;
+      details.push([label, typeof value === 'object' ? safeStringify(value, 2) : String(value)]);
+    };
+    add('Status', log.statusCode);
+    add('Duration', log.duration === undefined ? undefined : `${log.duration}ms`);
+    add('Error', log.error);
+    add('Request headers', log.requestHeaders);
+    add('Request body', log.requestBody);
+    add('Response headers', log.responseHeaders);
+    add('Response body', log.responseBody);
+    return details;
   }
 
   /**
