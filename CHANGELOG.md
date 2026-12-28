@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [1.4.0] - Unreleased
+## [1.4.0] - 2026-12-28
 
 ### Added
 - `allowRawCopy` option and **Raw cURL**: copy a request with its real credentials. Off by default; the values stay in memory and are never exported, shared with a log or persisted
