@@ -21,6 +21,20 @@ const DEFAULT_SENSITIVE_HEADERS = [
 export interface NetworkLoggerConfig {
   sensitiveHeaders?: string[];
   maxBodyLength?: number;
+  /**
+   * Keep the real values of sensitive request headers in memory, so a request
+   * can be copied as a working cURL command. They are never exported, shared
+   * with a log or persisted. Default: false
+   */
+  allowRawCopy?: boolean;
+}
+
+/** Unredacted request headers for the logger, when the app opted in. */
+function rawHeadersFor(
+  headers: Record<string, any> | undefined,
+  config: NetworkLoggerConfig
+): Record<string, string> | undefined {
+  return config.allowRawCopy ? filterSensitiveHeaders(headers, []) : undefined;
 }
 
 interface AxiosLikeInstance {
@@ -208,7 +222,7 @@ export function setupAxiosLogger(
         contentType: responseHeaders?.['content-type'] || responseHeaders?.['Content-Type'],
         requestSize: estimateBodySize(requestConfig.data),
         responseSize: estimateBodySize(response.data),
-      });
+      }, rawHeadersFor(requestConfig.headers as any, config));
 
       return response;
     },
@@ -248,7 +262,7 @@ export function setupAxiosLogger(
           requestSize: estimateBodySize(requestConfig.data),
           responseSize: error.response ? estimateBodySize(error.response.data) : undefined,
           error: error.message,
-        });
+        }, rawHeadersFor(requestConfig.headers as any, config));
       }
 
       return Promise.reject(error);
@@ -427,7 +441,7 @@ export function setupFetchLogger(config: NetworkLoggerConfig = {}): void {
           contentType: contentType || undefined,
           requestSize: estimateBodySize(requestInitBody),
           responseSize: contentLength ? Number(contentLength) : estimateBodySize(responseBody),
-        });
+        }, rawHeadersFor(normalizeHeaders(mergedHeaders), config));
       };
       logResponse().catch(() => {});
 
@@ -444,7 +458,7 @@ export function setupFetchLogger(config: NetworkLoggerConfig = {}): void {
         requestHeaders: filterSensitiveHeaders(normalizeHeaders(mergedHeaders), sensitiveHeaders),
         requestBody: truncateBody(requestBody, config.maxBodyLength),
         error: error.message || 'Network request failed',
-      });
+      }, rawHeadersFor(normalizeHeaders(mergedHeaders), config));
 
       throw error;
     }
@@ -589,7 +603,7 @@ export function setupXHRLogger(config: NetworkLoggerConfig = {}): void {
           contentType,
           requestSize: estimateBodySize(qaLogger.requestBody),
           responseSize: contentLength ? Number(contentLength) : estimateBodySize(responseBody),
-        });
+        }, rawHeadersFor(qaLogger.requestHeaders, config));
       });
 
       // Requests that never got a response
@@ -610,7 +624,7 @@ export function setupXHRLogger(config: NetworkLoggerConfig = {}): void {
             requestHeaders: filterSensitiveHeaders(qaLogger.requestHeaders, sensitiveHeaders),
             requestBody: truncateBody(qaLogger.requestBody, config.maxBodyLength),
             error,
-          });
+          }, rawHeadersFor(qaLogger.requestHeaders, config));
         });
       });
     }
